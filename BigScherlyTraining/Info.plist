@@ -29,5 +29,7 @@
 	<array>
 		<string></string>
 	</array>
+	<key>NSBluetoothAlwaysUsageDescription</key>
+	<string>Big Scherly Training uses Bluetooth to connect your phone to your coach&apos;s iPad during an in-person session, so they can see your sets and reps live.</string>
 </dict>
 </plist>
