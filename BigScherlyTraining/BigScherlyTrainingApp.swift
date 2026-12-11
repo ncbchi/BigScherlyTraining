@@ -31,6 +31,7 @@ struct BigScherlyTrainingApp: App {
                 WidgetBridge.shared.mergeWidgetTicks()        // supplements ticked on a widget → your log
                 store.syncToWatch()
                 ServerSync.shared.flushSoon(after: 1)   // send anything queued while away/offline
+                Task { await RecordingShare.shared.flush() }   // workout recordings waiting to upload
                 PushCenter.shared.start(store)          // keep this phone registered for notifications
                 LocalReminders.refresh(store)           // check-in and workout reminders
                 LiveSessionController.shared.appBecameActive()     // card back if closed; rest alerts here
@@ -116,6 +117,7 @@ struct RootView: View {
 
 // MARK: - Main shell (top bar + active screen + tray overlay)
 struct MainShell: View {
+    @ObservedObject private var share = RecordingShare.shared          // after a workout: send the recording?
     @EnvironmentObject var store: AppStore
     // Settings ▸ Navigation ▸ Hand. Right-handed: back on the left edge, menu on the right.
     @AppStorage("bst_hand") private var hand = "right"
@@ -126,6 +128,7 @@ struct MainShell: View {
     @State private var backDrag: CGFloat = 0
     @State private var shellWidth: CGFloat = 390
     @ObservedObject private var tour = QuickStartTour.shared      // quick start tour (Oct 15, 2026)
+    @ObservedObject private var selfTrain = SelfTrain.shared       // train on your own (Dec 11, 2026)
 
     private var leftHanded: Bool { hand == "left" }
     /// Back lives on the leading edge for a right-handed grip, the trailing edge for a left-handed one.
@@ -220,6 +223,10 @@ struct MainShell: View {
 
             NavTray()
 
+            // Train on your own: the setup invite rises over Home a beat after it lands.
+            SelfSetupEntrance()
+                .zIndex(33)
+
             // The docked workout: the live bar at the bottom while you get on with
             // something else. The card itself is a full-screen cover (below).
             if let id = store.sessionWorkoutId, store.sessionMinimized {
@@ -261,8 +268,26 @@ struct MainShell: View {
         .fullScreenCover(item: $store.awardToCelebrate) { award in
             AwardCelebrationView(award: award)
         }
+        // Train on your own (Dec 11, 2026): the workout recap, and a goal's milestone or reached
+        // moment — each once the workout card and any award are gone. (The setup card is the
+        // SelfSetupEntrance overlay above, so Home shows first.)
+        .fullScreenCover(item: Binding(
+            get: { store.sessionWorkoutId == nil && store.awardToCelebrate == nil && !selfTrain.showSetup ? selfTrain.recap : nil },
+            set: { selfTrain.recap = $0 }
+        )) { r in SelfRecapView(workoutId: r.id).environmentObject(store) }
+        .fullScreenCover(item: Binding(
+            get: { store.sessionWorkoutId == nil && store.awardToCelebrate == nil && selfTrain.recap == nil && !selfTrain.showSetup ? selfTrain.moment : nil },
+            set: { selfTrain.moment = $0 }
+        )) { m in GoalMomentView(moment: m).environmentObject(store) }
         // Coach: one place opens a client's profile, from any coach screen.
         .sheet(item: $store.selectedClient) { c in TrainerClientView(client: c) }
+        // After a workout: send its recording to Nick? (once the workout card and any celebration are gone)
+        .sheet(item: Binding(
+            get: { (store.sessionWorkoutId == nil || store.sessionMinimized) && store.awardToCelebrate == nil
+                   && store.selectedClient == nil && selfTrain.recap == nil && selfTrain.moment == nil
+                   && !selfTrain.showSetup ? share.asking : nil },
+            set: { _ in }
+        )) { item in SendRecordingSheet(item: item) }
         .onAppear { if store.isTrainer && store.roster.isEmpty { store.loadRoster() } }
         // A new coach announcement pulls up from the bottom shortly after the app opens.
         .task {
@@ -283,6 +308,7 @@ struct MainShell: View {
         case .macros: MacrosView()
         case .supplements: SupplementsView()
         case .awards: AwardsView()
+        case .goals: GoalsView()
         case .checkins: CheckInsView()
         case .photos: PhotosView()
         case .chat: ChatListView()

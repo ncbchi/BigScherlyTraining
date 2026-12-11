@@ -49,13 +49,15 @@ enum MenuGroup: String, CaseIterable, Identifiable {
         // make sense with a coach of your own: no Chat or Announcements in his Connect
         // (Chat lives under COACH), no Check-ins in his Progress.
         let coach = AppStore.shared.isTrainer
+        // Self-trained (Dec 11, 2026): Goals in Progress; no coach, so no Chat or Announcements.
+        let solo = !coach && SelfTrain.shared.on
         switch self {
         case .coach: return coach ? AppTab.coachTabs : []
         case .communications: return coach ? AppTab.commsTabs : []
         case .train: return [.dashboard, .workouts, .history]
         case .fuel: return [.macros, .supplements]
-        case .progress: return coach ? [.photos, .awards] : [.checkins, .photos, .awards]
-        case .connect: return coach ? [.share] : [.chat, .announcements, .share]
+        case .progress: return coach ? [.photos, .awards] : (solo ? [.goals, .checkins, .photos, .awards] : [.checkins, .photos, .awards])
+        case .connect: return coach ? [.share] : (solo ? [.share] : [.chat, .announcements, .share])
         }
     }
 }

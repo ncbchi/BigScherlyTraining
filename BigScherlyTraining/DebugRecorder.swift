@@ -421,6 +421,7 @@ struct DebugRecordPanel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
+            WorkoutRecordCard()
             GymSessionCard()
                 .onAppear { rec.recoverCheckpoints() }
             recordCard

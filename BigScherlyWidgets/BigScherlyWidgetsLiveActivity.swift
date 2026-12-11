@@ -678,7 +678,11 @@ private struct ViewContent: View {
                         .padding(.horizontal, 4).padding(.vertical, 1).background(Capsule().fill(C.volt))
                 }
             }
-            if s.available.contains(view) {
+            if ListenMode.on && view.isSensor {
+                Text("Coming soon. Your Watch is recording this to help us get it right.")
+                    .font(.system(size: 10, weight: .semibold)).foregroundStyle(C.mute)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            } else if s.available.contains(view) {
                 ViewBody(s: s, view: view)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             } else {

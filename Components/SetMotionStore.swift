@@ -25,14 +25,20 @@ final class SetMotionStore: ObservableObject {
 
     // MARK: Read
 
-    func motion(workoutId: String, setId: String) -> SetMotion? { bySet[Self.key(workoutId, setId)] }
+    /// For display. Listening mode (Dec 11, 2026): nothing is shown, though everything is kept and
+    /// uploaded (ServerSync reads `all` / `motions(forWorkout:)`; the recorder reads `raw`).
+    func motion(workoutId: String, setId: String) -> SetMotion? { ListenMode.on ? nil : raw(workoutId: workoutId, setId: setId) }
+    func raw(workoutId: String, setId: String) -> SetMotion? { bySet[Self.key(workoutId, setId)] }
+    /// What the screens may show (empty in listening mode).
+    var shown: [SetMotion] { ListenMode.on ? [] : all }
 
     func motions(forWorkout workoutId: String) -> [SetMotion] {
         bySet.values.filter { $0.workoutId == workoutId }.sorted { $0.start < $1.start }
     }
 
     func motions(forExercise exerciseName: String) -> [SetMotion] {
-        bySet.values.filter { $0.exerciseName == exerciseName }.sorted { $0.start < $1.start }
+        if ListenMode.on { return [] }
+        return bySet.values.filter { $0.exerciseName == exerciseName }.sorted { $0.start < $1.start }
     }
 
     var all: [SetMotion] { bySet.values.sorted { $0.start < $1.start } }

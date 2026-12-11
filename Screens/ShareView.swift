@@ -227,6 +227,12 @@ struct ShareView: View {
                 chosenImage = handed
                 store.photoForShareCard = nil
             }
+            // Goals (Dec 11, 2026): a goal card or the workout recap, stickers already placed.
+            if let preset = SelfTrain.shared.sharePreset {
+                SelfTrain.shared.sharePreset = nil
+                applyGoalPreset(preset)
+                return
+            }
             // Share opens on the live camera, with every tool already over it.
             if chosenImage == nil && !cameraLive { openCamera() }
         }
@@ -544,6 +550,20 @@ struct ShareView: View {
                              rotation: tilts[items.count % tilts.count])
         withAnimation(.spring(response: 0.35, dampingFraction: 0.75)) { items.append(item) }
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
+    }
+
+    /// Places a goal preset's stickers (and its photo, when there is one).
+    private func applyGoalPreset(_ preset: GoalSharePreset) {
+        Task {
+            let photo = await GoalSharePlacement.photo(preset, store: store)
+            if let photo { chosenImage = photo; stopCamera() } else if chosenImage == nil && !cameraLive { openCamera() }
+            refreshModels()
+            let w = format.layoutWidth, h = format.layoutHeight
+            let placed = GoalSharePlacement.items(preset, store: store).map { k, at, tilt in
+                ShareItem(kind: k, position: CGPoint(x: w * at.x, y: h * at.y), rotation: tilt)
+            }
+            withAnimation(.spring(response: 0.4, dampingFraction: 0.78)) { items.append(contentsOf: placed) }
+        }
     }
 
     private func tap(_ id: UUID) {

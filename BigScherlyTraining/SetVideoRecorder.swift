@@ -41,7 +41,8 @@ final class SetVideoRecorder: ObservableObject {
     func clearProblem() { problem = nil }
 
     private var canFilm: Bool {
-        enabled && screenVisible && !SetupEngine.shared.active      // the Watch setup uses the camera for depth
+        !ListenMode.on && enabled && screenVisible && !SetupEngine.shared.active   // (listening mode: the button is the recording camera)
+            && !WorkoutRecorder.shared.cameraInUse                  // DEBUG: Record my workouts is watching you
             && UIApplication.shared.applicationState == .active
             && AVCaptureDevice.authorizationStatus(for: .video) == .authorized
     }
@@ -195,24 +196,32 @@ nonisolated final class SetCamera: NSObject, AVCaptureFileOutputRecordingDelegat
 struct SetVideoToggle: View {
     var compact = false
     @ObservedObject private var rec = SetVideoRecorder.shared
+    @ObservedObject private var workoutRec = WorkoutRecorder.shared
     @State private var pulse = false
+
+    /// Listening mode (Dec 11, 2026): this button is the recording camera — it watches you while you
+    /// lift (body points only, no video saved). Set videos come back when listening mode ends.
+    private var on: Bool { ListenMode.on ? workoutRec.cameraOn : rec.enabled }
+    private var live: Bool { ListenMode.on ? workoutRec.cameraInUse : rec.recording }
 
     var body: some View {
         let d: CGFloat = compact ? 30 : 42
         Button {
-            withAnimation(.spring(response: 0.3, dampingFraction: 0.75)) { rec.enabled.toggle() }
+            withAnimation(.spring(response: 0.3, dampingFraction: 0.75)) {
+                if ListenMode.on { workoutRec.setCamera(!workoutRec.cameraOn) } else { rec.enabled.toggle() }
+            }
         } label: {
             ZStack(alignment: .topTrailing) {
                 Circle()
-                    .fill(rec.enabled ? Brand.volt : Brand.card)
-                    .overlay(Circle().stroke(Brand.voltLine, lineWidth: rec.enabled ? 0 : 1.6))
+                    .fill(on ? Brand.volt : Brand.card)
+                    .overlay(Circle().stroke(Brand.voltLine, lineWidth: on ? 0 : 1.6))
                     .overlay(
                         Image(systemName: "video.fill")
                             .font(.system(size: d * 0.36, weight: .heavy))
-                            .foregroundColor(rec.enabled ? Brand.onVolt : Brand.voltText)
+                            .foregroundColor(on ? Brand.onVolt : Brand.voltText)
                     )
                     .frame(width: d, height: d)
-                if rec.recording {
+                if live {
                     Circle().fill(Color.red)
                         .frame(width: d * 0.3, height: d * 0.3)
                         .overlay(Circle().stroke(Brand.card, lineWidth: 2))
@@ -224,8 +233,9 @@ struct SetVideoToggle: View {
             }
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(rec.enabled ? "Set videos: on" : "Set videos: off")
-        .accessibilityHint("Films each set with the front camera and saves it to your Camera Roll")
+        .accessibilityLabel(ListenMode.on ? (on ? "Camera: on" : "Camera: off") : (rec.enabled ? "Set videos: on" : "Set videos: off"))
+        .accessibilityHint(ListenMode.on ? "Watches you while you lift to help train the Watch. No video is saved."
+                                         : "Films each set with the front camera and saves it to your Camera Roll")
         .alert(rec.problem ?? "", isPresented: Binding(get: { rec.problem != nil }, set: { if !$0 { rec.clearProblem() } })) {
             Button("OK", role: .cancel) { rec.clearProblem() }
         }

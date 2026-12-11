@@ -175,7 +175,13 @@ struct ShareStickerTray: View {
     @State private var category = ""          // "" = All: our pack, then trending
     private let provider: any ShareGifProvider = GiphyProvider.shared
     private let cols = Array(repeating: GridItem(.flexible(), spacing: 4), count: 4)
-    private let categories = ["", "Gym", "Hype", "Love", "Funny", "Words", "Celebrate", "Emoji", "Animals", "Food"]
+    private var categories: [String] {
+        var c = ["", "Gym", "Hype", "Love", "Funny", "Words", "Celebrate", "Emoji", "Animals", "Food"]
+        // Goals stickers (Dec 11, 2026): self-trained accounts with a goal.
+        if SelfTrain.shared.on && !SelfTrain.shared.activeGoals.isEmpty { c.insert("Goals", at: 1) }
+        return c
+    }
+    private var goalsTab: Bool { category == "Goals" && query.isEmpty }
     /// What GIPHY is asked for: the typed search, else the category.
     private var term: String { query.isEmpty ? category : query }
 
@@ -211,7 +217,10 @@ struct ShareStickerTray: View {
             }
             ScrollView {
                 VStack(alignment: .leading, spacing: 10) {
-                    let packs = matchingPacks
+                    if goalsTab {
+                        GoalStickerGrid { k in add(k) }
+                    }
+                    let packs = goalsTab ? [] : matchingPacks
                     if !packs.isEmpty {
                         LazyVGrid(columns: cols, spacing: 6) {
                             ForEach(packs) { p in
@@ -261,6 +270,7 @@ struct ShareStickerTray: View {
         .task(id: term) {
             if !query.isEmpty { try? await Task.sleep(nanoseconds: 350_000_000) }
             guard !Task.isCancelled else { return }
+            if goalsTab { remote = []; failed = false; return }      // our own Goals stickers, no GIPHY
             reachedEnd = false
             do {
                 remote = try await provider.search(term, .stickers, offset: 0)

@@ -80,6 +80,8 @@ struct APIWorkout: Decodable {
     let programLabel: String?
     // Server 2.7.2: skipped from the Workouts tab (nil on older servers).
     let skipped: Bool?
+    // Server 2.8.0: the self-trained routine it came from (nil otherwise).
+    let routineId: String?
 
     func toModel() -> Workout {
         Workout(id: id, title: title, date: scheduledDate,
@@ -230,6 +232,8 @@ struct APIProfile: Decodable {
     let goal: String
     let startDate: Date
     let mustChangePassword: Bool
+    // Server 2.8.0: trains on their own (Coach HQ switch). nil on older servers.
+    let selfTrained: Bool?
 }
 
 struct APIShareStats: Decodable {

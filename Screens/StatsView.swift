@@ -227,6 +227,12 @@ struct StatsView: View {
             }
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 12) {
+                    // Train on your own (Dec 11, 2026): their goal is the first Insight.
+                    if SelfTrain.shared.on, let g = SelfTrain.shared.mainGoal {
+                        Button { SelfTrain.shared.openGoalId = g.id; store.select(.goals) } label: { GoalInsightCard(goal: g) }
+                            .buttonStyle(PressableStyle())
+                            .containerRelativeFrame(.horizontal) { w, _ in w * 0.82 }
+                    }
                     ForEach(cards) { c in
                         Button {
                             if c.id == "notes" { showNotes = true }

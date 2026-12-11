@@ -28,7 +28,10 @@ struct APICatalogExercise: Decodable, Identifiable, Hashable {
 }
 
 extension APIClient {
-    func exerciseCatalog() async throws -> [APICatalogExercise] { try await get("/admin/exercise-catalog") }
+    /// Coach: his library + standard. Self-trained client (server 2.8.0): the same list from /exercise-catalog.
+    func exerciseCatalog(coach: Bool = true) async throws -> [APICatalogExercise] {
+        try await get(coach ? "/admin/exercise-catalog" : "/exercise-catalog")
+    }
 }
 
 @MainActor
@@ -43,7 +46,7 @@ final class ExerciseCatalog: ObservableObject {
         guard !loading else { return }
         loading = true
         defer { loading = false }
-        if let x = try? await APIClient.shared.exerciseCatalog() {
+        if let x = try? await APIClient.shared.exerciseCatalog(coach: AppStore.shared.isTrainer) {
             items = x
             loaded = true
         }
@@ -153,7 +156,7 @@ struct ExerciseNameField: View {
                 hint(query.isEmpty ? "Type to search, or tap ⌄ to browse every exercise."
                                    : "No match — “\(query)” will be added as a new exercise.")
             } else {
-                Text(query.isEmpty ? "YOUR LIBRARY" : "MATCHES")
+                Text(query.isEmpty ? (AppStore.shared.isTrainer ? "YOUR LIBRARY" : "BIG SCHERLY PICKS") : "MATCHES")
                     .font(BrandFont.body(9, .heavy)).tracking(1.2).foregroundColor(Brand.mute)
                     .padding(.horizontal, 12).padding(.top, 10).padding(.bottom, 4)
                 ForEach(list, id: \.stableId) { x in
@@ -201,7 +204,7 @@ struct ExerciseRowLabel: View {
             }
             Spacer(minLength: 6)
             if item.isMine {
-                Text("YOURS").font(BrandFont.body(8, .heavy)).tracking(0.8).foregroundColor(Brand.onVolt)
+                Text(AppStore.shared.isTrainer ? "YOURS" : "BST").font(BrandFont.body(8, .heavy)).tracking(0.8).foregroundColor(Brand.onVolt)
                     .padding(.horizontal, 6).padding(.vertical, 3)
                     .background(RoundedRectangle(cornerRadius: 5).fill(Brand.volt))
             }
@@ -231,7 +234,7 @@ struct ExercisePickerSheet: View {
         }
         var out: [(String, [APICatalogExercise])] = []
         let mine = catalog.items.filter { $0.isMine }
-        if !mine.isEmpty { out.append(("YOUR LIBRARY", mine.sorted { $0.name < $1.name })) }
+        if !mine.isEmpty { out.append((AppStore.shared.isTrainer ? "YOUR LIBRARY" : "BIG SCHERLY PICKS", mine.sorted { $0.name < $1.name })) }
         let std = catalog.items.filter { !$0.isMine }
         let byGroup = Dictionary(grouping: std, by: { $0.muscleGroup.isEmpty ? "Other" : $0.muscleGroup })
         let order = ExerciseCatalog.muscleOrder

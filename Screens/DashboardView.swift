@@ -21,6 +21,7 @@ struct DashboardView: View {
     @ObservedObject private var base = BaselineStore.shared          // new user Home (Oct 26, 2026): starting point, coach welcome
     @ObservedObject private var startHere = StartHereState.shared
     @ObservedObject private var live = LiveSessionController.shared  // saved-for-later workouts (Oct 27, 2026)
+    @ObservedObject private var selfTrain = SelfTrain.shared         // train on your own (Dec 11, 2026)
 
     private let cal = Calendar.training
 
@@ -31,9 +32,19 @@ struct DashboardView: View {
                 greeting.staggeredAppear(0)
                 // New user Home (Oct 26, 2026): the day-one cards each retire on their own (NewUserHome.swift).
                 if DayOne.showsCoachWelcome(store) { CoachWelcomeCard().staggeredAppear(1) }
-                hero.tourTarget("home.hero").id("home.hero").staggeredAppear(1)
-                if startHere.shows(store) { StartHereCard().staggeredAppear(2) }
+                // Train on your own (Dec 11, 2026): Start Workout / Up next / a missed-day rescue
+                // (a workout saved for later still comes first, as Resume).
+                Group {
+                    if selfTrain.on && !hasSaved { SelfHomeHero() } else { hero }
+                }
+                .tourTarget("home.hero").id("home.hero").staggeredAppear(1)
+                if startHere.shows(store) && !selfTrain.on { StartHereCard().staggeredAppear(2) }
                 thisWeek.tourTarget("home.week").id("home.week").staggeredAppear(2)
+                if selfTrain.on {
+                    if let n = selfTrain.blockNudge { SelfBlockNudgeCard(nudge: n).staggeredAppear(2) }
+                    SelfRoutinesSection().staggeredAppear(3)
+                    SelfComingSection().staggeredAppear(3)
+                }
                 dosesCard.tourTarget("home.doses").id("home.doses").staggeredAppear(3)
                 if DayOne.showsStartingPoint(store) { StartingPointCard().staggeredAppear(4) }
                 if DayOne.showsFirstWins(store) { FirstWinsCard().staggeredAppear(4) }
@@ -113,6 +124,9 @@ struct DashboardView: View {
     }
 
     // MARK: Hero — today's (or the next) workout
+
+    /// A workout saved for later (or paused), waiting to be resumed.
+    private var hasSaved: Bool { store.workouts.contains { !$0.completed && live.pauses[$0.id] != nil && inProgress($0) } }
 
     private var heroWorkout: Workout? {
         // A workout saved for later (or paused) comes first: Resume workout (Oct 27, 2026).
@@ -286,7 +300,7 @@ struct DashboardView: View {
         let remaining = total - done.count
         let isThisWeek = cal.isSameTrainingWeek(Date(), selectedDay)
         let todayOpen = isThisWeek && inWeek.contains { !$0.completed && cal.isDateInToday($0.date) }
-        let openWeek = inWeek.isEmpty && DayOne.showsOpenWeek(store)     // new client, nothing planned yet
+        let openWeek = inWeek.isEmpty && (DayOne.showsOpenWeek(store) || selfTrain.on)     // new client, nothing planned yet
 
         let line: String = {
             if total == 0 { return "Nothing scheduled this week." }
@@ -307,11 +321,14 @@ struct DashboardView: View {
 
             HStack(spacing: 6) {
                 ForEach(Array(days.enumerated()), id: \.offset) { i, day in
-                    dayTile(i, day, open: openWeek)
+                    // Self-trained: only their planned days are dashed (Dec 11, 2026).
+                    dayTile(i, day, open: openWeek && (!selfTrain.on || selfTrain.plannedWeekdays.contains(i + 1)))
                 }
             }
             if openWeek {
-                Text("Your week fills in as your coach plans it. Dashed days are open.")
+                Text(selfTrain.on
+                     ? "Dashed days are your \(selfTrain.setup?.daysPerWeek ?? selfTrain.plannedWeekdays.count) a week. They fill in as you train; schedule a routine and it lands on them."
+                     : "Your week fills in as your coach plans it. Dashed days are open.")
                     .font(BrandFont.body(13)).foregroundColor(Brand.mute)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -564,8 +581,22 @@ struct DashboardView: View {
 
     // MARK: Newest PR (from Stats)
 
+    /// From your stats: a self-trained account's goal goes first (Dec 11, 2026), then the newest PR.
     @ViewBuilder
     private var prCard: some View {
+        if selfTrain.on, let g = selfTrain.mainGoal {
+            VStack(alignment: .leading, spacing: 12) {
+                DSSectionHeader(title: "FROM YOUR STATS")
+                GoalStatsCard(goal: g)
+                newestPR(header: false)
+            }
+        } else {
+            newestPR(header: true)
+        }
+    }
+
+    @ViewBuilder
+    private func newestPR(header: Bool) -> some View {
         if let pr = store.personalRecords.max(by: { $0.date < $1.date }) {
             let history = Array(store.history(for: pr.exercise).suffix(12))     // lb, oldest first
             let points: [(Date, Double)] = history.map { ($0.date, StatsUnits.weight($0.estimatedOneRepMax)) }
@@ -573,7 +604,7 @@ struct DashboardView: View {
             let weeks = max(1, ((history.last?.date ?? Date()).timeIntervalSince(history.first?.date ?? Date())) / (7 * 86400))
             let since = history.first?.date.formatted(.dateTime.month(.wide)) ?? ""
             VStack(alignment: .leading, spacing: 12) {
-                DSSectionHeader(title: "FROM YOUR STATS")
+                if header { DSSectionHeader(title: "FROM YOUR STATS") }
                 Button { store.select(.history) } label: {
                     VStack(alignment: .leading, spacing: 10) {
                         HStack(spacing: 8) {

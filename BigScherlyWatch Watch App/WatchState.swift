@@ -664,6 +664,9 @@ final class WatchState: NSObject, ObservableObject {
         if let exId { live["exerciseId"] = exId }
         if let setId { live["setId"] = setId }
         Self.sendLive(live)
+        // AutoSet off: a set you didn't start (wrist motion while resting, loading plates) is recorded,
+        // not offered as Log set.
+        guard !ListenMode.on, AutoSet.start || card?.stage == "lifting" else { return }
         WKInterfaceDevice.current().play(.click)
         if presentedDetection == nil { presentNextDetection() }
     }
@@ -1002,6 +1005,9 @@ extension WatchState: WCSessionDelegate {
                 n: d["n"] as? Int ?? 0, of: d["of"] as? Int ?? 0, last: d["last"] as? String ?? "")
             Task { @MainActor in WatchDebugRecorder.shared.cued(cue) }
         }
+        // Record my workouts (phone setting): copy the motion out during a normal workout.
+        if let s = message["recStart"] as? String { Task { @MainActor in WatchDebugRecorder.shared.recordStart(s) } }
+        if let s = message["recEnd"] as? String { Task { @MainActor in WatchDebugRecorder.shared.recordEnd(s) } }
     }
 
     // A finished workout queued while the Watch was away.
@@ -1024,7 +1030,7 @@ private extension UInt32 {
 /// Which build of the Watch app this is — shown on Home and reported to the phone, so a Watch
 /// that missed an update is obvious instead of a mystery. Bump with each Watch delivery.
 enum WatchBuild {
-    static let tag = "2026-10-27.1"
+    static let tag = "2026-12-11.1"
 }
 
 // MARK: - The live link

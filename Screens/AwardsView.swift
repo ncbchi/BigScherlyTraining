@@ -85,6 +85,10 @@ struct AwardsView: View {
                         .staggeredAppear(3)
                 }
 
+                // Train on your own (Dec 11, 2026): a group of milestones per goal, first among the groups.
+                if SelfTrain.shared.on {
+                    ForEach(SelfTrain.shared.activeGoals) { g in GoalAwardsGroup(goal: g).staggeredAppear(4) }
+                }
                 ForEach(Array(Self.groups.enumerated()), id: \.offset) { gi, group in
                     VStack(alignment: .leading, spacing: 10) {
                         let have = group.1.filter { earnedAward($0) != nil }.count

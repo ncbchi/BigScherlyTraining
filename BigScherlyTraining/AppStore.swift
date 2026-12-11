@@ -491,6 +491,8 @@ final class AppStore: ObservableObject {
                 self.refreshAwards(announce: false)
                 // New user Home (Oct 26, 2026): the starting point and the coach's welcome.
                 BaselineStore.shared.refresh(self)
+                // Train on your own (Dec 11, 2026): routines, goals and the setup card.
+                SelfTrain.shared.didLoad(selfTrained: profile.map { $0.selfTrained ?? false } ?? SelfTrain.shared.on, apiWorkouts: apiWorkouts)
             }
             // v1.1: restore notes/motion/plan from the server if this phone lacks them,
             // queue anything only on this phone, then send the outbox.
@@ -645,6 +647,8 @@ final class AppStore: ObservableObject {
                                          wiredUpAt: WiredUp.earnedAt(client.id))
         let newly = found.filter { !celebrated.contains($0.id) }
         awards = found
+        // Train on your own (Dec 11, 2026): a finished workout can hit a goal's checkpoint or milestone.
+        SelfTrain.shared.checkGoals(announce: announce)
 
         guard announce, let next = newly.first else {
             // Silently mark everything as seen on the initial load.
@@ -823,6 +827,7 @@ final class AppStore: ObservableObject {
         LiveSessionController.shared.endAll()   // close any workout Live Activity
         CongratsLog.shared.reset()
         BaselineStore.shared.reset()    // new user Home: their starting point and welcome
+        SelfTrain.shared.reset()        // train on your own: routines, goals
         CoachBaselines.shared.reset()
     }
 
@@ -932,6 +937,7 @@ enum AppTab: String, CaseIterable, Identifiable {
     case macros      = "Macros"
     case supplements = "Supplements"
     case awards      = "Awards"
+    case goals       = "Goals"       // self-trained accounts only (Dec 11, 2026)
     case checkins    = "Check-Ins"
     case photos      = "Photos"
     case chat        = "Chat"
@@ -970,6 +976,7 @@ enum AppTab: String, CaseIterable, Identifiable {
         case .macros: return "chart.bar.fill"
         case .supplements: return "pills.fill"
         case .awards: return "trophy.fill"
+        case .goals: return "flag.fill"
         case .checkins: return "checkmark.seal.fill"
         case .photos: return "photo.on.rectangle.angled"
         case .chat: return "bubble.left.and.bubble.right.fill"

@@ -16,6 +16,7 @@ struct WorkoutSessionView: View {
     @ObservedObject private var live = LiveSessionController.shared
     @ObservedObject private var setup = SetupEngine.shared
     @ObservedObject private var link = LiveLink.shared           // the coach's iPad, in the room
+    @ObservedObject private var selfTrain = SelfTrain.shared     // train on your own (Dec 11, 2026)
     @Environment(\.dismiss) private var dismiss
     @AppStorage("bst_units") private var units = "lb"
     @AppStorage("bst_hand") private var hand = "right"      // the dock chevron sits on the thumb side
@@ -46,6 +47,8 @@ struct WorkoutSessionView: View {
                         }
                         // Phase 3: the live card — status bar over a full metric window.
                         // Oct 27, 2026: opened to look → the look-first card; paused → the paused card.
+                        // Dec 11, 2026: a workout they're building, still empty, starts with just the +.
+                        if !(selfTrain.on && w.exercises.isEmpty) {
                         VStack(spacing: 10) {
                             if live.isPaused(w.id) {
                                 PausedCard(workout: w) { saveForLater(w) }
@@ -62,6 +65,7 @@ struct WorkoutSessionView: View {
                         .onGeometryChange(for: Bool.self) { $0.frame(in: .scrollView).maxY < 70 } action: { hidden in
                             withAnimation(.easeOut(duration: 0.2)) { cardHidden = hidden }
                         }
+                        }
                         ForEach(Array(w.exercises.enumerated()), id: \.element.id) { i, ex in
                             ExerciseSessionCard(
                                 workoutId: w.id, exercise: ex, index: i, total: w.exercises.count,
@@ -71,6 +75,8 @@ struct WorkoutSessionView: View {
                                 toggle: { toggle(ex.id) },
                                 onLog: { st, reps, weight, rpe in log(w, ex, st, reps, weight, rpe) })
                         }
+                        // Train on your own (Dec 11, 2026): the big dashed + at the end.
+                        if selfTrain.on { SelfAddExerciseButton(workoutId: w.id, empty: w.exercises.isEmpty) }
                         WorkoutNotesCard(workout: w)
                         if anyLogged(w) { finishButton(w) }      // nothing logged yet: ✕ at the top closes it
                     }
@@ -192,13 +198,25 @@ struct WorkoutSessionView: View {
             }
         }
         .animation(.spring(response: 0.3, dampingFraction: 0.9), value: confirmFinish)
+        // A goal's checkpoint, hit mid-workout (Dec 11, 2026).
+        .overlay(alignment: .top) {
+            if let m = selfTrain.inWorkoutMoment {
+                GoalCheckpointHitBanner(moment: m) { selfTrain.inWorkoutMoment = nil }
+                    .padding(.top, 54)
+                    .id(m.id)
+            }
+        }
     }
 
     // MARK: Header
 
     private func titleRow(_ w: Workout) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(w.title).font(BrandFont.display(30)).foregroundColor(Brand.text).lineLimit(2).minimumScaleFactor(0.7)
+            if selfTrain.on {
+                SelfTitleEditor(workout: w)          // tap to name it
+            } else {
+                Text(w.title).font(BrandFont.display(30)).foregroundColor(Brand.text).lineLimit(2).minimumScaleFactor(0.7)
+            }
             if !live.watchConnected && hasStarted(w) && !live.isPaused(w.id) { watchRow }
         }
     }
@@ -278,6 +296,8 @@ struct WorkoutSessionView: View {
         withAnimation(.spring(response: 0.4)) {
             _ = live.log(workoutId: w.id, exerciseId: ex.id, setId: target.id, reps: reps, weight: weight, rpe: rpe)
         }
+        // A goal's checkpoint hit on this set: the quick celebration (Dec 11, 2026).
+        selfTrain.setLogged(exercise: ex.name, reps: reps, weight: weight)
     }
 
     // MARK: Finish
@@ -310,6 +330,10 @@ struct WorkoutSessionView: View {
             }
         }
         store.activeWorkoutId = nil
+        // Train on your own: the recap with Save as a routine, once the card has closed.
+        if selfTrain.on, store.workouts.first(where: { $0.id == w.id })?.completed == true {
+            selfTrain.recap = SelfRecap(id: w.id)
+        }
         if let onClose { onClose() } else { dismiss() }
     }
 
@@ -364,6 +388,7 @@ struct WorkoutSessionView: View {
         live.closeUnstarted(w.id)
         store.activeWorkoutId = nil
         if let onClose { onClose() } else { dismiss() }
+        selfTrain.discardIfEmpty(w.id)               // one they started and never logged goes away
     }
 
     /// Paused with every logged set kept, and closed. It waits on Home and the Workouts tab.
@@ -453,6 +478,7 @@ struct ExerciseSessionCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 2) {
             Button(action: toggle) {
                 HStack(alignment: .center, spacing: 10) {
                     VStack(alignment: .leading, spacing: 3) {
@@ -479,8 +505,12 @@ struct ExerciseSessionCard: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            // Train on your own (Dec 11, 2026): move, remove.
+            if SelfTrain.shared.on { SelfExerciseMenu(workoutId: workoutId, exercise: exercise, index: index, total: total) }
+            }
 
             if isOpen {
+                if SelfTrain.shared.on { GoalCheckpointStrip(exercise: exercise) }
                 chipsRow
                 VStack(spacing: 8) {
                     ForEach(Array(exercise.sets.enumerated()), id: \.element.id) { i, s in
@@ -496,6 +526,7 @@ struct ExerciseSessionCard: View {
                             todoRow(s, i + 1)
                         }
                     }
+                    if SelfTrain.shared.on { SelfAddSetRow(workoutId: workoutId, exercise: exercise) }
                 }
                 formAndNotes
                 NavigationLink {
@@ -520,6 +551,7 @@ struct ExerciseSessionCard: View {
         let best = history.map { $0.estimatedOneRepMax }.max()
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 6) {
+                if SelfTrain.shared.on { SelfSuggestionChip(exercise: exercise, workoutId: workoutId) }
                 if let last, let top = last.sets.max(by: { $0.weight < $1.weight }) {
                     DSChip(text: "Last time \(top.reps) × \(StatsUnits.weightText(top.weight, unit: false)) · \(last.date.formatted(.dateTime.month(.abbreviated).day()))",
                            icon: "clock.arrow.circlepath", color: Brand.mute)
@@ -1090,6 +1122,25 @@ enum LiveMetric: String, CaseIterable, Identifiable {
         case .session: return "sum"
         case .sets: return "list.bullet"
         }
+    }
+}
+
+// MARK: - Coming soon (listening mode)
+
+/// A Watch metric that's recorded but not shown yet (ListenMode).
+struct ComingSoonMetric: View {
+    let metric: LiveMetric
+    var compact = false
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                Image(systemName: metric.icon).font(.system(size: 13, weight: .bold)).foregroundColor(Brand.mute)
+                Text("Coming soon").font(BrandFont.body(compact ? 14 : 16, .heavy)).foregroundColor(Brand.text)
+            }
+            Text("\(metric.title) from your Watch is on its way. For now your Watch records it quietly to help us get it right.")
+                .font(BrandFont.body(compact ? 11 : 12)).foregroundColor(Brand.mute).fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
@@ -1782,6 +1833,8 @@ struct LiveCard: View {
                 HeartMetric(samples: demo?.heart ?? live.heartSamples, now: demo.map { Optional($0.hrNow) } ?? live.currentHeartRate,
                             maxHR: demo == nil ? live.heartMax : 190, compact: compact)
             }
+        case .speed where ListenMode.on, .tempo where ListenMode.on, .pause where ListenMode.on, .depth where ListenMode.on:
+            ComingSoonMetric(metric: m, compact: compact)
         case .speed: SpeedMetric(ctx: ctx, compact: compact)
         case .tempo: TempoMetric(ctx: ctx, compact: compact)
         case .pause: PauseMetric(ctx: ctx, compact: compact)
@@ -2453,6 +2506,7 @@ struct LinkDiagnosticsStrip: View {
 
 struct WorkoutSessionCard: View {
     @EnvironmentObject var store: AppStore
+    @ObservedObject private var recorder = WorkoutRecorder.shared       // listening mode: the consent ask
     @AppStorage("bst_hand") private var hand = "right"
     let workoutId: String
 
@@ -2465,6 +2519,8 @@ struct WorkoutSessionCard: View {
             .overlay(alignment: .top) { pullDownStrip }
             .offset(y: drag)
             .background(Brand.bg.ignoresSafeArea())
+            // Once, before the first recording (RecordingShare.swift).
+            .sheet(isPresented: Binding(get: { recorder.needsConsent }, set: { _ in })) { RecordingConsentSheet() }
     }
 
     /// Pull down on the title bar to dock the card. Only this strip takes the drag

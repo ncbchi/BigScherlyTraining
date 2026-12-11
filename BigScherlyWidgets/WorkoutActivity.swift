@@ -12,6 +12,14 @@ import AppIntents
 // process (iOS wakes it in the background if needed); the app installs
 // LiveIntentRouter.handler at launch, and in the extension it stays nil.
 
+/// Listening mode (Dec 11, 2026 — Nick): the Watch's rep counts, bar speed, travel, tempo, pause and
+/// depth aren't accurate enough to show yet, so the app and Lock Screen card only show heart rate from
+/// the Watch; the other Watch views say "Coming soon". Everything is still recorded (WorkoutRecorder,
+/// SetMotionStore → server). Matches the Watch's ListenMode.on. (App + widget targets.)
+nonisolated enum ListenMode {
+    static let on = true
+}
+
 /// The data views on the right of the card.
 nonisolated enum LiveView: String, Codable, Hashable, CaseIterable, Sendable {
     case heartRate, speed, travel, tempo, pause, sets, session

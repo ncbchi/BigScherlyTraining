@@ -11,6 +11,23 @@ import SwiftUI
 // While a set is in progress it re-analyses every half second so the wrist can
 // show a live rep count and buzz once if bar speed drops past the threshold.
 
+/// Automatic set start (Nov 2, 2026 — Nick: "turn off automatic set start detection for now until we
+/// hone sensor data completely"). Off: a set starts only when you tap Start set (Watch, phone or Lock
+/// Screen). Wrist motion between sets is still analysed and recorded (Record my workouts), but it
+/// never turns the tile to LIFTING, pops up Log set, or buzzes. Flip to true once it's trustworthy.
+nonisolated enum AutoSet {
+    static let start = false
+}
+
+/// Listening mode (Dec 11, 2026 — Nick: "We're in listening mode only, gathering all the data we
+/// can."). The Watch's own readings are too rough to show yet, so during workouts it only records:
+/// no rep, slow-rep, pause or detection buzzes, no reps or bar speed on screen (heart rate stays;
+/// the other data pages say "Coming soon"). The rest timer still taps. Setup (calibrating) keeps
+/// its cues. Must match the phone's ListenMode.on.
+nonisolated enum ListenMode {
+    static let on = true
+}
+
 /// Speed-loss buzz settings (watch-local). Defaults: on, 20%.
 nonisolated enum MotionSettings {
     static let buzzEnabledKey = "bst.motion.velocityLossBuzz"
@@ -154,7 +171,8 @@ final class MotionRecorder: ObservableObject {
         liveRepCount = count
         liveLastVelocity = velocities.last
         if count >= 1 { onLiveReps?(reps) }
-        if buzz, WorkoutSessionManager.shared.inUse { slowRepBuzz() }   // never for a session nothing is using
+        // Never for a session nothing is using, and (AutoSet off) only inside a set you started.
+        if buzz, !ListenMode.on, WorkoutSessionManager.shared.inUse, AutoSet.start || setActive { slowRepBuzz() }
     }
 
     /// The slow-rep buzz, in the pattern chosen on the phone.
@@ -208,7 +226,7 @@ final class MotionRecorder: ObservableObject {
     private func applyPause(bottomAt: TimeInterval?, reached: Bool) {
         // Only when a rep is expected: setup, a set you've started, or once the Watch has counted a rep.
         // (liveRepCount is 0, not nil, as soon as any movement starts — a wave or a gesture — so 0 doesn't count.)
-        guard let bottomAt, calibrating || setActive || (liveRepCount ?? 0) >= 1 else {
+        guard let bottomAt, calibrating || (!ListenMode.on && (setActive || (liveRepCount ?? 0) >= 1)) else {
             stopBuildUp(); pauseStart = nil; pauseReached = false; return
         }
         let start = Date(timeIntervalSince1970: bottomAt)

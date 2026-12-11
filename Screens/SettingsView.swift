@@ -584,6 +584,24 @@ struct SettingsView: View {
     private var workoutPrefs: some View {
         section("Workouts") {
             subToggle("Keep screen awake", "While the workout screen is open", $keepAwake)
+            // Train on your own (Dec 11, 2026): the three setup answers.
+            if SelfTrain.shared.on {
+                rowDivider
+                Button { SelfTrain.shared.setupDirect = true; SelfTrain.shared.showSetup = true } label: {
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Training setup").font(BrandFont.body(15)).foregroundColor(Brand.text)
+                            Text(SelfTrain.shared.setup.map { "\($0.goalTitle) · \($0.daysPerWeek) days a week · \($0.levelTitle)" } ?? "Not set up yet")
+                                .font(BrandFont.body(11)).foregroundColor(Brand.mute)
+                        }
+                        Spacer()
+                        Image(systemName: "chevron.right").font(.system(size: 12, weight: .semibold)).foregroundColor(Brand.mute)
+                    }
+                    .padding(.horizontal, 16).padding(.vertical, 10)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
             // Weight steps moved to Lock Screen & Dynamic Island (it rounds the weights the card fills in).
         }
     }
@@ -629,7 +647,8 @@ struct SettingsView: View {
                     // Coaches can open straight onto Coach Today (their default); the other
                     // coach screens aren't launch spots.
                     ForEach(AppTab.allCases.filter { t in
-                        t == .coachToday ? store.isTrainer : !t.isCoach
+                        if t == .goals { return SelfTrain.shared.on }
+                        return t == .coachToday ? store.isTrainer : !t.isCoach
                     }) { t in Text(t.rawValue).tag(t.rawValue) }
                 }
                 .tint(Brand.voltText)

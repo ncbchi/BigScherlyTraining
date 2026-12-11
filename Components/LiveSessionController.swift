@@ -163,9 +163,10 @@ final class LiveSessionController: ObservableObject {
             .debounce(for: .milliseconds(500), scheduler: RunLoop.main)   // a reload of many sets = one update
             .sink { [weak self] _ in self?.push(now: true) }
             .store(in: &bag)
-        // The Watch counted the first rep → lifting.
+        // The Watch counted the first rep → lifting. (Off for now — see watchStartsSets.)
         WatchBridge.shared.$liveSetStartedAt
             .compactMap { $0 }
+            .filter { _ in Self.watchStartsSets }
             .filter { _ in !SetupEngine.shared.active }        // a Watch setup set isn't a workout set
             .sink { [weak self] _ in self?.startSet() }
             .store(in: &bag)
@@ -264,6 +265,8 @@ final class LiveSessionController: ObservableObject {
             savePauses()
         }
         touch()
+        // DEBUG: Record my workouts (the same workout again is ignored; after an app restart it starts afresh)
+        if !isDemo { WorkoutRecorder.shared.start(workoutId: id, title: w.title) }
         if workoutId != id {
             workoutId = id
             openedAt = Date()
@@ -371,6 +374,7 @@ final class LiveSessionController: ObservableObject {
     /// `dismissal` nil: Settings ▸ End with the workout (on: gone at once · off: iOS shows the last state a while).
     func end(dismissal: ActivityUIDismissalPolicy? = nil) {
         let dismissal: ActivityUIDismissalPolicy = dismissal ?? (CardPrefs.endWithWorkout ? .immediate : .default)
+        WorkoutRecorder.shared.finish(workoutId: workoutId)     // DEBUG: Record my workouts — the file
         timeoutTask?.cancel(); timeoutTask = nil
         UserDefaults.standard.removeObject(forKey: closedKeepKey)
         SetVideoRecorder.shared.stopAll()
@@ -582,8 +586,8 @@ final class LiveSessionController: ObservableObject {
             // During the rest, the right pane shows the set you just did (if the Watch has it).
             // The Watch sends a set's data a moment after it's logged, so with a live Watch
             // session, show the after-set view and let the data fill in.
-            afterSet = isDemo || WatchBridge.shared.watchSessionLive
-                || SetMotionStore.shared.motion(workoutId: wid, setId: setId) != nil
+            afterSet = isDemo || (!ListenMode.on && (WatchBridge.shared.watchSessionLive
+                || SetMotionStore.shared.motion(workoutId: wid, setId: setId) != nil))
             // Settings ▸ Start rest automatically (on unless turned off)
             let autoRest = UserDefaults.standard.object(forKey: "bst_auto_rest") as? Bool ?? true
             // Settings ▸ Notifications ▸ Rest timer ▸ Default rest, when the programme doesn't say.
@@ -600,6 +604,10 @@ final class LiveSessionController: ObservableObject {
 
     // MARK: The set loop
 
+    /// Automatic set start from the Watch's first rep (Nov 2, 2026: off until the sensor data is
+    /// solid — a set starts only from Start set). Matches the Watch's AutoSet.start.
+    static let watchStartsSets = false
+
     /// Start set (button on the card, or the Watch's first rep).
     func startSet() {
         guard let wid = workoutId, stage != .done, setStart == nil || logNeeded else { return }
@@ -615,6 +623,7 @@ final class LiveSessionController: ObservableObject {
             cancelRestAlerts()
         }
         setStart = Date()
+        WorkoutRecorder.shared.watchEvent("startSet")   // DEBUG: Record my workouts (phone event)
         logNeeded = false
         afterSet = false                            // back to the view you were on
         touch()
@@ -634,6 +643,7 @@ final class LiveSessionController: ObservableObject {
         // (rest is running and no new set has started, or you saved moments ago), this is its tail —
         // don't show the next set as done.
         if resting && setStart == nil { return }
+        if !Self.watchStartsSets && setStart == nil { return }   // a set you didn't start isn't a set (for now)
         if let l = lastLoggedAt, at.timeIntervalSince(l) < 15 { return }
         if logNeeded { return }                     // already showing this set
         doneMotion = thisSetReps(endedAt: at)       // before setStart is filled in below
@@ -654,6 +664,7 @@ final class LiveSessionController: ObservableObject {
         logNeeded = true
         doneReps = doneMotion.isEmpty ? nil : doneMotion.count
         doneByWatch = false
+        WorkoutRecorder.shared.watchEvent("endSet")     // DEBUG: Record my workouts (phone event)
         SetVideoRecorder.shared.setEnded()
         touch()
         scheduleAutoLog()

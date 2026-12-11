@@ -278,17 +278,18 @@ enum DayOne {
     }
 
     static func showsWelcomeGreeting(_ s: AppStore) -> Bool { eligible(s) && !anyCompleted(s) && within(42, s) }
-    static func showsGhostHero(_ s: AppStore) -> Bool { eligible(s) && s.workouts.isEmpty }
+    static func showsGhostHero(_ s: AppStore) -> Bool { eligible(s) && s.workouts.isEmpty && !SelfTrain.shared.on }
     static func showsOpenWeek(_ s: AppStore) -> Bool { eligible(s) && within(42, s) }
     static func showsExample(_ s: AppStore) -> Bool {
-        eligible(s) && s.personalRecords.isEmpty && !hasLoggedHistory(s) && within(42, s)
+        eligible(s) && !SelfTrain.shared.on && s.personalRecords.isEmpty && !hasLoggedHistory(s) && within(42, s)
     }
 
     static func coachHasMessaged(_ s: AppStore) -> Bool {
         if let w = BaselineStore.shared.welcome { return w.coachHasMessaged }
         return s.chats.contains { $0.unread > 0 || $0.messages.contains { $0.fromTrainer } }
     }
-    static func showsCoachWelcome(_ s: AppStore) -> Bool { eligible(s) && !coachHasMessaged(s) && within(21, s) }
+    /// Self-trained accounts (Dec 11, 2026) have no coach: no welcome, starting point or coach cards.
+    static func showsCoachWelcome(_ s: AppStore) -> Bool { eligible(s) && !SelfTrain.shared.on && !coachHasMessaged(s) && within(21, s) }
 
     static func welcomeText(_ s: AppStore) -> String {
         if let w = BaselineStore.shared.welcome, !w.text.isEmpty { return w.text }
@@ -298,7 +299,7 @@ enum DayOne {
 
     /// Starting point: until every entered lift has a PR on or after the day it was entered, or 6 weeks.
     static func showsStartingPoint(_ s: AppStore) -> Bool {
-        guard eligible(s), within(42, s) else { return false }
+        guard eligible(s), within(42, s), !SelfTrain.shared.on else { return false }
         guard let b = BaselineStore.shared.baseline, !b.lifts.isEmpty else { return true }
         let from = Calendar.training.startOfDay(for: b.at)
         let beaten = b.lifts.filter { l in s.personalRecords.contains { $0.exercise == l.exercise && $0.date >= from } }

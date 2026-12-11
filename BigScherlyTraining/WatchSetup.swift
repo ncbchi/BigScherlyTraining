@@ -209,6 +209,7 @@ final class SetupEngine: ObservableObject {
     /// Between sets, with the Watch's session running: the first-time body setup, or a lift's
     /// first-time setup when that lift is next.
     func considerOffering(workout w: Workout) {
+        guard !ListenMode.on else { return }            // listening mode: no setup prompts mid-workout (Dec 11)
         guard request == nil, Self.remindDuringWorkouts, WatchBridge.shared.watchSessionLive else { return }
         let stage = LiveSessionController.shared.stage
         guard stage == .ready || stage == .done else { return }

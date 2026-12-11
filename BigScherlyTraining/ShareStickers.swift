@@ -37,6 +37,7 @@ enum ShareItemKind: Equatable {
     case data(ShareDataKind, ShareDataStyle)
     case gif(ShareGif)
     case text(ShareText)
+    case goal(GoalStickerKind, GoalStickerData)     // Goals stickers (Dec 11, 2026; GoalShare.swift)
 }
 
 // MARK: - Our lifting sticker pack
@@ -471,7 +472,7 @@ struct ShareDataSource {
 
     /// Watch sets from the most recent day that has any.
     private var dayMotions: [SetMotion] {
-        let all = SetMotionStore.shared.all
+        let all = SetMotionStore.shared.shown   // (empty in listening mode)
         guard let last = all.last else { return [] }
         return all.filter { Calendar.current.isDate($0.start, inSameDayAs: last.start) }
     }
@@ -489,7 +490,7 @@ struct ShareDataSource {
     }
 
     private var latestMotion: SetMotion? {
-        let all = SetMotionStore.shared.all
+        let all = SetMotionStore.shared.shown   // (empty in listening mode)
         return all.last(where: { Calendar.current.isDateInToday($0.start) }) ?? all.last
     }
 
@@ -762,6 +763,8 @@ struct ShareItemView: View, Equatable {
                 .clipShape(RoundedRectangle(cornerRadius: g.isSticker ? 0 : 14, style: .continuous))
         case .text(let t):
             ShareTextView(t: t)
+        case .goal(let k, let d):
+            GoalStickerView(kind: k, data: d)
         }
     }
 }

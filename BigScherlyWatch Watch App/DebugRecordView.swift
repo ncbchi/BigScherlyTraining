@@ -238,6 +238,55 @@ final class WatchDebugRecorder: ObservableObject {
         }
     }
 
+    // MARK: Record my workouts (phone setting) — raw motion alongside a normal workout
+    // Nothing on screen and nothing about the workout changes: the motion stream that already runs
+    // is copied out every 15 s to the phone, which writes one file when the workout ends (Nov 1, 2026).
+
+    private var recSession: String?
+    private var recTask: Task<Void, Never>?
+    private var recSeq = 0
+
+    func recordStart(_ session: String) {
+        guard arm == nil else { return }                 // a debug or gym session owns the capture
+        if recSession == session, recTask != nil { return }   // asked again (the phone checks in)
+        recSession = session
+        recSeq = Int(Date().timeIntervalSince1970)       // always above the last run's (the app may have restarted)
+        MotionRecorder.shared.beginCapture()
+        recTask?.cancel()
+        recTask = Task {
+            defer { if self.recSession == session { self.recTask = nil } }   // stopped: a later ask restarts it
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: Self.chunkSeconds * 1_000_000_000)
+                guard !Task.isCancelled, self.recSession == session, self.arm == nil else { return }
+                self.sendRecordChunk(final: false)
+            }
+        }
+    }
+
+    func recordEnd(_ session: String) {
+        guard recSession == session else { return }
+        recTask?.cancel(); recTask = nil
+        if arm == nil { sendRecordChunk(final: true) }
+        recSession = nil
+        if arm == nil { MotionRecorder.shared.endCapture { _ in } }   // (queued after the last drain)
+    }
+
+    private func sendRecordChunk(final: Bool) {
+        guard let session = recSession else { return }
+        recSeq += 1
+        let n = recSeq, build = WatchBuild.tag
+        let wrist = WKInterfaceDevice.current().wristLocation == .left ? "left" : "right"
+        MotionRecorder.shared.drainCapture { samples in
+            let packed = MotionCapturePack.pack(samples)
+            WatchState.sendLive(["dbgChunk": packed.data, "dbgAtt": MotionCapturePack.packAttitude(samples),
+                                 "dbgSession": session, "dbgSeq": n,
+                                 "dbgStart": packed.startT, "dbgHz": MotionCapturePack.outRate,
+                                 "dbgRaw": samples.count, "dbgLift": "workout",
+                                 "dbgWrist": wrist, "dbgBuild": build, "dbgAnalyzer": RepAnalyzer.version,
+                                 "dbgFinal": final ? 1 : 0])
+        }
+    }
+
     /// Live reps from the analyser (the set in progress).
     func live(_ reps: [RepMotion]) {
         guard phase == "recording", let s = recStart else { return }

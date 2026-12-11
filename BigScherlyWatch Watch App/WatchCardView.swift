@@ -143,17 +143,18 @@ struct WatchCardPage: View {
 
     /// The Watch's own signals first (instant), then the phone's card.
     private func currentTile(at now: Date) -> Tile {
-        if let start = motion.pauseStart, motion.pauseTarget > 0,
-           card.stage == "lifting" || motion.liveRepCount != nil || motion.calibrating {   // only during a set
+        if let start = motion.pauseStart, motion.pauseTarget > 0, !ListenMode.on || motion.calibrating,
+           card.stage == "lifting" || (AutoSet.start && motion.liveRepCount != nil) || motion.calibrating {   // only during a set
             return .hold(start, motion.pauseTarget, motion.pauseReached)
         }
         if let d = state.presentedDetection {
             return .log(reps: d.reps.count, detail: String(format: "%d reps · %.2f m/s avg", d.reps.count, d.meanVelocity))
         }
         if card.stage == "lifting" && card.logNeeded {
-            return .log(reps: card.dReps, detail: "\(card.dReps) reps — tap to confirm")
+            return .log(reps: card.dReps, detail: ListenMode.on ? "tap to enter your reps" : "\(card.dReps) reps — tap to confirm")
         }
-        if motion.liveRepCount != nil { return .lifting(card.setStart ?? now) }
+        // Wrist motion alone only means LIFTING when automatic set start is on (AutoSet).
+        if AutoSet.start, motion.liveRepCount != nil { return .lifting(card.setStart ?? now) }
         switch card.stage {
         case "resting":
             if let a = card.restStart, let b = card.restEnd, b > now { return .resting(a, b) }
@@ -184,7 +185,7 @@ struct WatchCardPage: View {
             if state.cardDemo {
                 Text("mirroring your phone · tap Start set").font(.system(size: 9, weight: .bold)).foregroundColor(K.mute)
             } else if session.isRunning {
-                Text("or just lift — the Watch starts it").font(.system(size: 9, weight: .bold)).foregroundColor(K.mute)
+                Text(AutoSet.start ? "or just lift — the Watch starts it" : "tap Start set as you lift").font(.system(size: 9, weight: .bold)).foregroundColor(K.mute)
             } else {
                 Button { Task { await session.start() } } label: {
                     Label("Track with Watch", systemImage: "waveform.path").font(.system(size: 11, weight: .heavy))
@@ -195,8 +196,10 @@ struct WatchCardPage: View {
             }
         case .lifting:
             VStack(spacing: 5) {
-                LiveRepsRow(speeds: state.liveSpeeds.isEmpty ? state.cardLiveSpeeds : state.liveSpeeds,
-                            accent: state.accentColor)
+                if !ListenMode.on {                         // listening mode: no live reps or speed
+                    LiveRepsRow(speeds: state.liveSpeeds.isEmpty ? state.cardLiveSpeeds : state.liveSpeeds,
+                                accent: state.accentColor)
+                }
                 pill("✓ Log set", filled: true) { editing = true }
             }
         case .log:
@@ -590,6 +593,7 @@ struct WatchDataPage: View {
     }
 
     private var subtitle: String {
+        if kind.isSensorView, ListenMode.on { return kind.title }
         if kind.isSensorView, let last = card.lastSet { return "\(kind.title) · \(last.uppercased())" }
         if kind == .sets { return "SETS · \(card.exercise.uppercased())" }
         return kind.title
@@ -597,6 +601,22 @@ struct WatchDataPage: View {
 
     @ViewBuilder
     private var content: some View {
+        if ListenMode.on && kind.isSensorView { comingSoon } else { realContent }
+    }
+
+    /// Listening mode: the Watch records this, but doesn't show it until it's accurate.
+    private var comingSoon: some View {
+        VStack(spacing: 6) {
+            Image(systemName: kind.icon).font(.system(size: 22, weight: .bold)).foregroundColor(K.mute)
+            Text("Coming soon").font(.system(size: 15, weight: .heavy))
+            Text("Your Watch is recording this to help us get it right.")
+                .font(.system(size: 10.5, weight: .semibold)).foregroundColor(K.mute).multilineTextAlignment(.center)
+        }
+        .frame(maxWidth: .infinity, minHeight: 90)
+    }
+
+    @ViewBuilder
+    private var realContent: some View {
         switch kind {
         case .heartRate: hrView
         case .speed: speedView
@@ -632,7 +652,7 @@ struct WatchDataPage: View {
         }
     }
 
-    private var liftingNow: Bool { motion.liveRepCount != nil || card.stage == "lifting" }
+    private var liftingNow: Bool { (AutoSet.start && motion.liveRepCount != nil) || card.stage == "lifting" }
 
     private var speedView: some View {
         let live = state.liveSpeeds.isEmpty ? state.cardLiveSpeeds : state.liveSpeeds

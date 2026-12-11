@@ -10,6 +10,7 @@ struct WorkoutsView: View {
     @EnvironmentObject var store: AppStore
     @AppStorage("bst_units") private var units = "lb"
     @State private var selected: Workout?          // completed → summary
+    @State private var startingSelf = false      // train on your own: Start Workout (Dec 11, 2026)
     @State private var building = false            // coach: plan his own workout
     @State private var showPreWorkoutPrompt = false
     @State private var preWorkoutDue: [Supplement] = []
@@ -75,10 +76,15 @@ struct WorkoutsView: View {
                         Button { building = true } label: { Label("Plan a workout", systemImage: "plus") }
                             .buttonStyle(DSButtonStyle(kind: .secondary))
                     }
+                    if SelfTrain.shared.on {
+                        Button { startingSelf = true } label: { Label("Start Workout", systemImage: "play.fill") }
+                            .buttonStyle(DSButtonStyle(kind: .primary))
+                    }
                     if !overdue.isEmpty { filterChips }
                     weekList(planWeeks, done: false)
                     if planList.isEmpty {
-                        Text("Nothing scheduled yet — check back soon.").font(BrandFont.body(13)).foregroundColor(Brand.mute)
+                        Text(SelfTrain.shared.on ? "Nothing scheduled. Finish a workout, save it as a routine and schedule it out."
+                                                 : "Nothing scheduled yet — check back soon.").font(BrandFont.body(13)).foregroundColor(Brand.mute)
                             .padding(.vertical, 10)
                     }
                 }
@@ -86,6 +92,9 @@ struct WorkoutsView: View {
             }
             .background(Brand.bg.ignoresSafeArea())
             .dsTopFade()
+            .sheet(isPresented: $startingSelf) {
+                StartWorkoutSheet().environmentObject(store).presentationDragIndicator(.visible)
+            }
             .sheet(isPresented: $building) {
                 if let me = store.selfClientId {
                     WorkoutBuilderView(clientId: me, clientName: "") { store.loadAllFromAPI() }

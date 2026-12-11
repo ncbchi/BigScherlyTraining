@@ -68,7 +68,7 @@ final class WatchBridge: NSObject, ObservableObject {
     /// The Watch app's build, as it reports it (nil = an older Watch app that doesn't report one).
     @Published private(set) var watchBuild: String?
     /// The Watch build this phone build was made with — a mismatch means the Watch missed an update.
-    static let expectedWatchBuild = "2026-10-27.1"
+    static let expectedWatchBuild = "2026-12-11.1"
     @Published private(set) var lastDetection: LiveDetection? = nil
     @Published private(set) var lastLiveUpdate: Date? = nil
     /// v1.1: when the Watch counted the first rep of a set (drives the Live Activity's "lifting" state).
@@ -100,18 +100,24 @@ final class WatchBridge: NSObject, ObservableObject {
             if !active { liveHeartRate = nil }
         }
         if let bpm = message["liveHR"] as? Int { liveHeartRate = bpm }
-        if message["setStarted"] as? Bool == true { liveSetStartedAt = Date(); liveRepMotions = [] }
-        if let data = message["liveRepsData"] as? Data,
+        if message["setStarted"] as? Bool == true {
+            liveSetStartedAt = Date(); liveRepMotions = []
+            Task { @MainActor in WorkoutRecorder.shared.watchEvent("setStarted") }
+        }
+        if !ListenMode.on, let data = message["liveRepsData"] as? Data,   // listening mode: not shown
            let reps = try? JSONDecoder().decode([RepMotion].self, from: data) { liveRepMotions = reps }
         if message["detectedSet"] as? Bool == true,
            let wid = message["workoutId"] as? String,
            let reps = message["reps"] as? Int {
-            lastDetection = LiveDetection(workoutId: wid,
+            let v = message["velocity"] as? Double, ex = message["exerciseId"] as? String, set = message["setId"] as? String
+            Task { @MainActor in WorkoutRecorder.shared.watchEvent("detectedSet", reps: reps, velocity: v, exerciseId: ex, setId: set) }
+            // Listening mode: recorded, never used to fill in or log a set.
+            if !ListenMode.on { lastDetection = LiveDetection(workoutId: wid,
                                           exerciseId: message["exerciseId"] as? String,
                                           setId: message["setId"] as? String,
                                           reps: reps,
                                           meanVelocity: message["velocity"] as? Double ?? 0,
-                                          receivedAt: Date())
+                                          receivedAt: Date()) }
         }
         lastLiveUpdate = Date()
     }
@@ -355,7 +361,10 @@ extension WatchBridge: WCSessionDelegate {
         // and a live session's chunks (every 15 s).
         if message["dbgChunk"] is Data {
             let box = WatchLink.Box(message)
-            Task { @MainActor in PhoneDebugRecorder.shared.liveChunk(box.m) }
+            Task { @MainActor in
+                // A recorded workout's motion (Record my workouts), or a debug live session's.
+                if !WorkoutRecorder.shared.ingest(box.m) { PhoneDebugRecorder.shared.liveChunk(box.m) }
+            }
             return
         }
         if message["dbgGo"] as? Bool == true {
