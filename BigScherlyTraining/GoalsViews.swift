@@ -1258,7 +1258,7 @@ struct GoalStatsCard: View {
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
                     Text("\(GoalMath.valueText(d, p.current)) → \(GoalMath.valueText(d, d.target))").font(BrandFont.display(32)).foregroundColor(Brand.text)
                         .lineLimit(1).minimumScaleFactor(0.6)
-                    Text("\(d.exercise.map(GoalMath.short) ?? GoalMath.title(d)) · by \(GoalMath.byText(d, long: false))")
+                    Text("\(d.exercise == nil ? GoalMath.title(d) : GoalMath.short(d.exercise ?? "")) · by \(GoalMath.byText(d, long: false))")
                         .font(BrandFont.body(12, .semibold)).foregroundColor(Brand.mute).lineLimit(1)
                 }
                 DSProgressBar(fraction: p.fraction)
